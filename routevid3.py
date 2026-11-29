@@ -404,6 +404,27 @@ if IN_US and not PACK and len(crossings) > 0 and crossings[-1]["state"]:
                 print(f"borders: the destination is in {_end}; crossing found at mile {hi_m:,.1f} (the border data had it in {crossings[-2]['state']})")
     except Exception as e:
         print("destination state check skipped:", e)
+# The same at the start (border cities: downtown El Paso falls in Chihuahua): if Nominatim puts the start in another
+# state, relabel the first stretch, and if the route really leaves that state soon, bisect for the crossing.
+if IN_US and not PACK and len(crossings) > 0 and crossings[0]["state"]:
+    try:
+        _st = _state_of(0.0)
+        if _st and _st != crossings[0]["state"]:
+            _was = crossings[0]["state"]
+            hi_m = min(crossings[1]["mile"] if len(crossings) > 1 else TOTAL, 15.0)
+            crossings[0] = dict(crossings[0], state=_st)
+            if _state_of(hi_m) == _st:                       # the whole first stretch is really _st
+                if len(crossings) > 1 and crossings[1]["state"] == _st: del crossings[1]
+            else:                                            # it leaves _st inside the first stretch: find where
+                lo_m = 0.0
+                while hi_m - lo_m > 0.3:
+                    mid = (lo_m + hi_m) / 2
+                    if _state_of(mid) == _st: lo_m = mid
+                    else: hi_m = mid
+                crossings.insert(1, dict(mile=float(hi_m), state=_was))
+            print(f"borders: the start is in {_st} (the border data had it in {_was})")
+    except Exception as e:
+        print("start state check skipped:", e)
 
 # ====================================================================== spoken text
 words, route_num, hm_words = sp.words, sp.route_num, sp.hm_words
