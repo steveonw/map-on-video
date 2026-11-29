@@ -64,12 +64,17 @@ Hard place names can be respelled for the voice in `data/pronounce.json` (subtit
 
 **Options:** `--voice am_michael`, `--max-turns N`, `--turns-json file` (hand-fix the turn list),
 `--style <MapLibre style URL>`, `--crf 24`, `--maxrate 3M` (bitrate cap; flights over cities cost the most),
+`--lufs -14` (narration loudness; 0 keeps it as recorded, which is about -23 LUFS),
 `--cache DIR` (saved with the trip), and the pack options below.
 
 **Check the narration:** `tools/check_audio.py` runs speech recognition over `narration.wav` and flags lines
 that don't match the script. It needs `sherpa-onnx-zipformer-small-en-2023-06-26` from the sherpa-onnx `asr-models`
 release. A narrated render writes `<work>/plan_check.json` for it, so just run
 `python3 tools/check_audio.py <work>/plan_check.json --asr-dir <model folder>`.
+
+**Check the picture:** `python3 tools/route_line_check.py trip.mp4` reads the finished video and fails it if the red
+route line is missing, stops growing while the dot travels, or falls behind the dot; it also warns when the narration
+is far from -14 LUFS. About 30 s for a 2-minute video. It does not judge whether the route is right: read the turn list.
 
 ## Render offline from an asset pack
 
@@ -167,7 +172,8 @@ about 10 minutes on 2 cores.
    MapLibre circle layer at that mile, so it stays on the road while the camera moves. 3D buildings are hidden
    during flights, then fade in when the camera settles. Big rotations get longer flights (at most about
    135° a second), so a U-turn reads as a turn rather than a spin.
-7. **Encode.** ffmpeg (H.264 `-tune animation`, bitrate capped), plus AAC narration, soft subtitles and chapters.
+7. **Encode.** ffmpeg (H.264 `-tune animation`, bitrate capped), plus AAC narration levelled to -14 LUFS (two-pass
+   loudnorm, `--lufs`), soft subtitles and chapters.
 
 More detail: [docs/RESULTS.md](docs/RESULTS.md) (version history and measurements) and the two AI-review handouts in [docs/](docs/).
 
@@ -181,6 +187,8 @@ tools/setup.sh        one-command setup with a voice self-check
 tools/speech.py       spoken-text rules: numbers, road names, US-only conventions, units, respellings
 tools/narrate.py      local TTS (Kokoro / sherpa-onnx) -> narration.wav + exact sentence timestamps
 tools/check_audio.py  speech-recognition check of the narration against the script
+tools/route_line_check.py  picture check of a finished MP4: red line present, growing, at the dot; loudness
+tools/loudness.py     narration levelling to -14 LUFS (two-pass loudnorm) and a loudness meter
 tools/pack.py         asset packs: URL mapping, validation, reading and writing (route-video-pack-v1)
 tools/onepass_to_pack.py  converts a browser one-pass ZIP into a pack
 data/admin1.geojson   US, Canada and Mexico state/province borders (Natural Earth, public domain)
