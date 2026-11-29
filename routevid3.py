@@ -43,6 +43,7 @@ ap.add_argument("--units", choices=["auto", "mi", "km"], default="auto", help="s
 ap.add_argument("--max-turns", type=int); ap.add_argument("--turns-json")
 ap.add_argument("--style", default="https://tiles.openfreemap.org/styles/liberty")
 ap.add_argument("--crf", type=int, default=24); ap.add_argument("--maxrate", default="3M", help="x264 bitrate cap (flights over cities are costly)")
+ap.add_argument("--lufs", type=float, default=-14.0, help="narration loudness in LUFS (default -14, what video sites play at); 0 keeps it as recorded")
 ap.add_argument("--plan-only", action="store_true"); ap.add_argument("--stills")
 ap.add_argument("--contact-sheet", metavar="JPG", help="one image with a thumbnail of every narrated view, then stop")
 ap.add_argument("--assets", metavar="PACK", help="route-video-pack-v1 ZIP or folder: render from it with no network (docs/PACK_FORMAT.md)")
@@ -135,6 +136,7 @@ def area_warning(q, role):
     return (f'"{q}" is a whole {kind}, so the {role} is whatever point Nominatim picked for it. '
             f"Give a street address or landmark for a cleaner {role}" + (', or say "downtown is fine".' if role == "destination" else "."))
 from tools import speech as sp
+from tools import loudness
 US_ABBR, ABBR_US = sp.US_ABBR, sp.ABBR_US
 MISSING_NAMES = []
 def place_name(lon, lat):
@@ -1119,7 +1121,7 @@ if AUDIO: cmd += ["-map", "1:a"]; n_in = 2
 cmd += ["-map", f"{n_in}:s", "-map_metadata", str(n_in + 1), "-map_chapters", str(n_in + 1),
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-crf", str(A.crf), "-maxrate", A.maxrate, "-bufsize", A.maxrate, "-g", "48",
         "-pix_fmt", "yuv420p", "-c:s", "mov_text"]
-if AUDIO: cmd += ["-c:a", "aac", "-b:a", "128k", "-af", "apad"]
+if AUDIO: cmd += ["-c:a", "aac", "-b:a", "128k", "-af", loudness.audio_filter(AUDIO, A.lufs)]
 cmd += ["-t", f"{DUR:.2f}", "-movflags", "+faststart", A.out]
 p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 n, t0 = int(DUR * FPS), time.time()

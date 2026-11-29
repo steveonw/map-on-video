@@ -27,6 +27,7 @@ VW, VH, RATIO = 1280, 720, 1.5
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _here)
 from tools import speech as sp
+from tools import loudness
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--trip", required=True)
@@ -36,6 +37,7 @@ ap.add_argument("--ua", default="RouteVideo/3.0 (+https://github.com/steveonw/ma
 ap.add_argument("--narrate", metavar="MODEL_DIR"); ap.add_argument("--voice", default="af_heart")
 ap.add_argument("--style", default="https://tiles.openfreemap.org/styles/liberty")
 ap.add_argument("--out", default="worldtrip.mp4"); ap.add_argument("--crf", type=int, default=24); ap.add_argument("--maxrate", default="3M")
+ap.add_argument("--lufs", type=float, default=-14.0, help="narration loudness in LUFS (default -14, what video sites play at); 0 keeps it as recorded")
 ap.add_argument("--plan-only", action="store_true"); ap.add_argument("--stills")
 ap.add_argument("--sprites", metavar="DIR", help="pixel-art sprite sheets (P1-01..P2-04, see tools/sprites.py): car, plane, pins, traveller")
 ap.add_argument("--sprite-scale", type=int, default=3, help="whole-number scale for 32x32 sprites (3 = 96 px)")
@@ -606,7 +608,7 @@ n_in = 2 if AUDIO else 1
 cmd += ["-i", f"{WORK}/subs.srt", "-i", f"{WORK}/chapters.txt", "-map", "0:v"] + (["-map", "1:a"] if AUDIO else [])
 cmd += ["-map", f"{n_in}:s", "-map_metadata", str(n_in + 1), "-map_chapters", str(n_in + 1),
         "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-crf", str(A.crf), "-maxrate", A.maxrate, "-bufsize", A.maxrate, "-g", "48",
-        "-pix_fmt", "yuv420p", "-c:s", "mov_text"] + (["-c:a", "aac", "-b:a", "128k", "-af", "apad"] if AUDIO else [])
+        "-pix_fmt", "yuv420p", "-c:s", "mov_text"] + (["-c:a", "aac", "-b:a", "128k", "-af", loudness.audio_filter(AUDIO, A.lufs)] if AUDIO else [])
 cmd += ["-t", f"{DUR:.2f}", "-movflags", "+faststart", A.out]
 p = subprocess.Popen(cmd, stdin=subprocess.PIPE); n, t0 = int(DUR * FPS), time.time()
 for f in range(n):
