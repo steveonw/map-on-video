@@ -202,6 +202,7 @@ tools/route_line_check.py  picture check of a finished MP4: red line present, gr
 tools/loudness.py     narration levelling to -14 LUFS (two-pass loudnorm) and a loudness meter
 tools/pack.py         asset packs: URL mapping, validation, reading and writing (route-video-pack-v1)
 tools/onepass_to_pack.py  converts a browser one-pass ZIP into a pack
+tools/route_loops.py  finds places where a route doubles back (a --via pulling it off the highway)
 tools/terrain.py      experimental 3D terrain stills and glides (README_terrain.md); terrain_raster.c, terrain_flat.js
 data/admin1.geojson   US, Canada and Mexico state/province borders (Natural Earth, public domain)
 data/pronounce.json   place name -> respelling for the voice
