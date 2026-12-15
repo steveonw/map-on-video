@@ -8,12 +8,15 @@ about 375 ms a 1080p frame here (software WebGL). This tool splits the job inste
   2. elevation tiles (Mapzen terrarium on AWS Open Data) give a height grid of the same box (same Web Mercator pixels)
   3. hill shading is baked into the map image (what MapLibre's hillshade layer does)
   4. two boxes, a detailed one around the camera target and a big coarse one behind it, carry the land to the horizon
-  5. a small C rasterizer (tools/terrain_raster.c) drapes the image over the height mesh: ~60 ms a 1080p frame
+  5. a small C rasterizer (tools/terrain_raster.c) drapes the image over the height mesh: ~55 ms a 1080p frame,
+     or, with --method slices, tools/terrain_march.c steps each pixel's view ray down through height slices
+     (relief mapping, no mesh): ~130 ms smooth, ~70 ms with --refine 0 for a terraced contour-model look
 
 The camera takes the same numbers as MapLibre GL JS (centre on the ground, zoom, pitch, bearing, 36.87 degree view).
 
   python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --out still.png
   python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --glide 6 --seconds 8 --out glide.mp4
+  python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --method slices --refine 0 --out terraced.png
 
 Needs: native MapLibre from tools/setup.sh (--node), xvfb-run, gcc with OpenMP, numpy, Pillow, ffmpeg for MP4.
 Not yet: labels, the route line, routevid3.py integration. See tools/README_terrain.md.
@@ -127,12 +130,26 @@ def build_layer(A, name, box, tex_zoom, dem_z, nx):
 
 
 # ---------------------------------------------------------------- C rasterizer
-def load_raster(work):
-    so = f"{work}/terrain_raster.so"; src = f"{HERE}/terrain_raster.c"
+def compile_lib(work, name):
+    so = f"{work}/{name}.so"; src = f"{HERE}/{name}.c"
     if not os.path.exists(so) or os.path.getmtime(so) < os.path.getmtime(src):
         os.makedirs(work, exist_ok=True)
         subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared", "-fPIC", src, "-o", so], check=True)
-    lib = ctypes.CDLL(so)
+    return ctypes.CDLL(so)
+
+
+def load_march(work):
+    lib = compile_lib(work, "terrain_march")
+    f32, u8 = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.uint8))
+    c_f, c_i = ctypes.c_float, ctypes.c_int
+    lib.march.argtypes = [c_i, c_i, f32, f32, f32, f32, c_f, f32, c_i, c_i, c_f, c_f, c_f, c_f, c_f, u8, c_i, c_i, c_i, c_i,
+                          c_f, c_f, c_f, c_f, u8, f32]
+    lib.march.restype = c_i
+    return lib
+
+
+def load_raster(work):
+    lib = compile_lib(work, "terrain_raster")
     f32, u8, i32 = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.uint8, np.int32))
     lib.raster.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, i32, f32, f32, f32, f32, f32, u8, ctypes.c_int, ctypes.c_int,
                            u8, f32, ctypes.POINTER(ctypes.c_int)]
@@ -157,8 +174,11 @@ class Scene:
             U, V = np.meshgrid(np.linspace(0, M["W"] - 1, NX + 1), np.linspace(0, M["H"] - 1, NZ + 1))
             a = (np.arange(NZ)[:, None] * (NX + 1) + np.arange(NX)[None, :]).ravel()
             tri = np.stack([np.stack([a, a + NX + 1, a + 1], 1), np.stack([a + 1, a + NX + 1, a + NX + 2], 1)], 1).reshape(-1, 3)
+            gk = np.ascontiguousarray(h * exag / 1000, np.float32)                               # for --method slices
+            box = (cx - M["width_km"] / 2, cz - M["depth_km"] / 2, cx + M["width_km"] / 2, cz + M["depth_km"] / 2)
             self.L.append(dict(M=M, h=h, c=(cx, cz), P=P, U=U.ravel(), V=V.ravel(), tri=np.ascontiguousarray(tri, np.int32).ravel(),
-                               ntri=len(tri), tex=np.fromfile(f"{d}/tex.rgba", np.uint8)))
+                               ntri=len(tri), tex=np.fromfile(f"{d}/tex.rgba", np.uint8), gk=gk, box=box,
+                               kpp=M["width_km"] / M["W"], hmin=float(gk.min()), hmax=float(gk.max())))
 
     def xz(self, lon, lat):
         x, y = merc(lon, lat, self.ws); return (x - self.o[0]) * self.kpp, (y - self.o[1]) * self.kpp
@@ -203,6 +223,21 @@ def render(lib, scene, cam, W, H, sky=((140, 184, 230), (219, 232, 245)), fog=(4
     return out.reshape(H, W, 3)
 
 
+def render_slices(march, raster, scene, cam, W, H, slices=16, refine=5, sky=((140, 184, 230), (219, 232, 245)), fog=(45.0, 220.0)):
+    """Same picture as render(), by marching each pixel's ray down through height slices; detailed layer first."""
+    eye, fwd, right, up = (np.asarray(v, np.float32) for v in cam)
+    foc = H / 2 / math.tan(FOV / 2 * rad)
+    out = np.zeros(H * W * 3, np.uint8); zb = np.zeros(H * W, np.float32)
+    skip = (1.0, 1.0, 0.0, 0.0)                                       # nothing excluded for the first layer
+    for L in scene.L:
+        M = L["M"]
+        march.march(W, H, eye, fwd, right, up, foc, L["gk"], M["NX"] + 1, M["NZ"] + 1, L["hmin"], L["hmax"],
+                    L["box"][0], L["box"][1], L["kpp"], L["tex"], M["W"], M["H"], slices, refine, *skip, out, zb)
+        skip = L["box"]                                               # coarser layers stay out of this one's box
+    raster.finish(W, H, out, zb, np.array(sky[0], np.uint8), np.array(sky[1], np.uint8), fog[0], fog[1])
+    return out.reshape(H, W, 3)
+
+
 def credit_strip(W, H):
     """Attribution, drawn once as an RGBA strip and blended into every frame."""
     from PIL import Image, ImageDraw, ImageFont
@@ -226,6 +261,10 @@ def main():
     ap.add_argument("--size", default="1920x1080")
     ap.add_argument("--exag", type=float, default=1.4, help="terrain exaggeration (MapLibre default style: 1.0-1.5)")
     ap.add_argument("--mesh", type=int, default=350, help="height samples across the detailed box (more = finer, slower)")
+    ap.add_argument("--method", choices=["mesh", "slices"], default="mesh",
+                    help="mesh: triangles, fastest; slices: per-pixel height-slice marching, no mesh")
+    ap.add_argument("--slices", type=int, default=16, help="--method slices: height slices")
+    ap.add_argument("--refine", type=int, default=5, help="--method slices: bisection steps (0 = terraced look)")
     ap.add_argument("--work", default="terrain_work")
     ap.add_argument("--cache", default=os.path.expanduser("~/.cache/routevid"))
     ap.add_argument("--node", default=None, help="folder holding node_modules/@maplibre/maplibre-gl-native (default: <cache>/node3)")
@@ -257,6 +296,7 @@ def main():
         print(f"{M['name']}: {M['W']}x{M['H']} map image at z{M['tex_zoom']} ({M['width_km']:.0f} x {M['depth_km']:.0f} km, "
               f"native draw {M['flat_ms']} ms), {M['dem_tiles']} height tiles at z{M['dem_z']}, built in {M['build_s']} s")
     lib = load_raster(A.work)
+    march = load_march(A.work) if A.method == "slices" else None
     scene = Scene(layers, A.exag)
     cred_rgb, cred_a = credit_strip(W, H)
 
@@ -264,7 +304,8 @@ def main():
         f = i / max(1, n - 1)
         x, z = scene.xz(lon, lat)
         x += math.sin(bearing * rad) * g * f; z -= math.cos(bearing * rad) * g * f
-        img = render(lib, scene, camera(scene, x, z, zoom, pitch, bearing, W, H, lat), W, H)
+        cam = camera(scene, x, z, zoom, pitch, bearing, W, H, lat)
+        img = (render_slices(march, lib, scene, cam, W, H, A.slices, A.refine) if march else render(lib, scene, cam, W, H))
         s = img[H - cred_rgb.shape[0]:].astype(np.float32)
         img[H - cred_rgb.shape[0]:] = (s * (1 - cred_a) + cred_rgb * cred_a).astype(np.uint8)
         return img
@@ -283,7 +324,8 @@ def main():
             a = time.time(); img = frame(i, n); times.append(time.time() - a); ff.stdin.write(img.tobytes())
         ff.stdin.close(); ff.wait()
     ms = sorted(times)[len(times) // 2] * 1000
-    print(f"{A.out}: {len(times)} frame(s) at {W}x{H}, median {ms:.0f} ms a frame, total {time.time() - t_all:.1f} s")
+    how = f"slices ({A.slices}, refine {A.refine})" if march else "mesh"
+    print(f"{A.out}: {len(times)} frame(s) at {W}x{H} by {how}, median {ms:.0f} ms a frame, total {time.time() - t_all:.1f} s")
 
 
 if __name__ == "__main__":

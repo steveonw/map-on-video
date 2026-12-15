@@ -7,6 +7,7 @@ it renders a still or a straight glide from a MapLibre-style camera, so the look
 bash tools/setup.sh                                    # native MapLibre in ~/.cache/routevid/node3 (or pass --node)
 python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --out still.png
 python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --glide 6 --seconds 8 --out glide.mp4
+python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --method slices --refine 0 --out terraced.png
 ```
 
 `--camera` is `LON,LAT,ZOOM,PITCH,BEARING` with the same meaning as in MapLibre (the centre sits on the ground,
@@ -38,6 +39,21 @@ python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --glide 6 --seconds 8
    are the ones [cpu3d](https://github.com/alparn/cpu3d) documents; its full pipeline (shadow maps, ambient
    occlusion, filmic tone curve) rendered the same drape in about 235 ms a 1080p frame and bleached the map colours.
 6. **Camera:** MapLibre's numbers, with the target on the (smoothed) ground and the eye kept at least 200 m above it.
+
+## Two ways to drape: `--method mesh` (default) or `--method slices`
+
+- **mesh:** the height grid becomes triangles and `terrain_raster.c` fills them. Fastest.
+- **slices** (`terrain_march.c`): the height map is cut into horizontal slices, and each pixel's view ray steps down
+  from the top slice until the ground is at or above it, then bisects between the last two slices (relief mapping).
+  It needs no mesh, so detail comes straight from the height grid (useful for low, close shots, where a mesh needs
+  ever more triangles). `--slices 16 --refine 5` (default) matches the mesh: a test checks the two agree on a hill
+  within 1 %. `--refine 0` keeps the steps for a terraced, contour-model look.
+- Layers: each pixel tries the detailed box first; the coarse layer only marches outside it.
+- Where it came from: the parallax-layers idea with the height map cut into layers. Stacking whole slices works but
+  draws every slice over the whole screen (24 slices: ~840 ms a frame); marching per pixel stops at the first hit.
+
+Measured in one run on the 2-core machine (it was slower than in the table below that day, so compare the ratios):
+mesh 64–85 ms, slices 211–254 ms (about 2.7×), slices with `--refine 0` 107–146 ms (about 1.5×).
 
 ## Measured (2 cores, no GPU, 1920 × 1080)
 
