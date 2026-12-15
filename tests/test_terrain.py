@@ -74,5 +74,60 @@ class Raster(unittest.TestCase):
         self.assertEqual(int((zb > 0).sum()), 0)
 
 
+@unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+class SliceMarch(unittest.TestCase):
+    """tools/terrain_march.c: --method slices."""
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(); cls.march = T.load_march(cls.dir); cls.raster = T.load_raster(cls.dir)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    W = H = 48
+    a = math.sqrt(0.5)
+    cam = [np.array(v, np.float32) for v in ([0, 1, 0], [0, -a, -a], [1, 0, 0], [0, a, -a])]   # eye, fwd, right, up: 45 deg down
+
+    def marched(self, g, ox, oz, kpp, tex, TW, TH, skip=(1, 1, 0, 0), slices=16, refine=5):
+        out = np.zeros(self.W * self.H * 3, np.uint8); zb = np.zeros(self.W * self.H, np.float32)
+        g = np.ascontiguousarray(g, np.float32)
+        n = self.march.march(self.W, self.H, *self.cam, self.W / 2, g, g.shape[1], g.shape[0], float(g.min()), float(g.max()),
+                             ox, oz, kpp, tex, TW, TH, slices, refine, *skip, out, zb)
+        return n, out.reshape(self.H, self.W, 3), zb.reshape(self.H, self.W)
+
+    def test_flat_ground_depth_and_colour(self):
+        tex = np.tile(np.array([200, 30, 30, 255], np.uint8), 16)                    # 4x4 red
+        n, img, zb = self.marched(np.zeros((3, 3)), -500, -500, 250.0, tex, 4, 4)     # 1000 km of flat ground
+        self.assertEqual(n, self.W * self.H)               # every ray looks down here (the top row lands ~68 km out)
+        self.assertAlmostEqual(float(zb[self.H // 2, self.W // 2]), 1 / math.sqrt(2), delta=0.03)   # 45 deg from 1 km up
+        self.assertEqual(tuple(img[self.H // 2, self.W // 2]), (200, 30, 30))
+
+    def test_excluded_box_is_left_to_the_detailed_layer(self):
+        tex = np.tile(np.array([0, 0, 255, 255], np.uint8), 16)
+        n, _, _ = self.marched(np.zeros((3, 3)), -50, -50, 25.0, tex, 4, 4, skip=(-50, -50, 50, 50))
+        self.assertEqual(n, 0)
+
+    def test_agrees_with_the_mesh_on_a_hill(self):
+        NX = 64; x = np.linspace(-4, 4, NX + 1)                                     # 8 x 8 km, a 0.6 km hill 3 km ahead
+        X, Z = np.meshgrid(x, x); g = 0.6 * np.exp(-((X ** 2 + (Z + 3) ** 2) / 2.0))
+        TW = 256; tex = np.ascontiguousarray(np.tile(np.array([90, 160, 90, 255], np.uint8), TW * TW))
+        _, _, zs = self.marched(g, -4, -4, 8 / TW, tex, TW, TW, slices=32, refine=6)
+        # the same grid as triangles through terrain_raster.c (wound as terrain.py's Scene)
+        P = np.stack([X.ravel(), g.ravel(), Z.ravel()], 1)
+        a = (np.arange(NX)[:, None] * (NX + 1) + np.arange(NX)[None, :]).ravel()
+        tri = np.stack([np.stack([a, a + NX + 1, a + 1], 1), np.stack([a + 1, a + NX + 1, a + NX + 2], 1)], 1).reshape(-1).astype(np.int32)
+        eye, fwd, right, up = (v.astype(np.float64) for v in self.cam); d = P - eye; cz = d @ fwd
+        iw = np.where(cz > 0.05, 1 / np.maximum(cz, 1e-6), 0).astype(np.float32); f = self.W / 2
+        sx = (self.W / 2 + f * (d @ right) * iw).astype(np.float32); sy = (self.H / 2 - f * (d @ up) * iw).astype(np.float32)
+        uv = np.zeros(len(P), np.float32); out = np.zeros(self.W * self.H * 3, np.uint8); zm = np.zeros(self.W * self.H, np.float32)
+        import ctypes; n = ctypes.c_int(0)
+        self.raster.raster(self.W, self.H, len(tri) // 3, tri, sx, sy, iw, uv, uv, tex, TW, TW, out, zm, ctypes.byref(n))
+        zm = zm.reshape(self.H, self.W); both = (zm > 0) & (zs > 0)
+        self.assertGreater(both.mean(), 0.8)
+        rel = np.abs(1 / zs[both] - 1 / zm[both]) / (1 / zm[both])
+        self.assertLess(float(np.median(rel)), 0.01)                                  # same depths, within 1 %
+
+
 if __name__ == "__main__":
     unittest.main()

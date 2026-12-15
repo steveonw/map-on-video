@@ -203,7 +203,8 @@ tools/loudness.py     narration levelling to -14 LUFS (two-pass loudnorm) and a 
 tools/pack.py         asset packs: URL mapping, validation, reading and writing (route-video-pack-v1)
 tools/onepass_to_pack.py  converts a browser one-pass ZIP into a pack
 tools/route_loops.py  finds places where a route doubles back (a --via pulling it off the highway)
-tools/terrain.py      experimental 3D terrain stills and glides (README_terrain.md); terrain_raster.c, terrain_flat.js
+tools/terrain.py      experimental 3D terrain stills and glides (README_terrain.md); terrain_raster.c (mesh),
+                      terrain_march.c (--method slices), terrain_flat.js
 data/admin1.geojson   US, Canada and Mexico state/province borders (Natural Earth, public domain)
 data/pronounce.json   place name -> respelling for the voice
 tests/                python3 -m unittest discover -s tests
