@@ -3,6 +3,7 @@
 *.wav
 *_work/
 routevid_work/
+terrain_work/
 tts_cache/
 stills/
 # downloaded models and voices

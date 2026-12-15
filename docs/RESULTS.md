@@ -45,6 +45,23 @@ All numbers come from the same machine: 2 CPU cores, about 7 GB RAM, no GPU, 192
 - **Narration check:** speech recognition missed about 9% of words, mostly road numbers ("I two eighty",
   "U.S. one oh one"). That's the recognizer, not the voice.
 
+## Terrain probe (December 2026, experimental)
+
+Native MapLibre has no 3D terrain. Three ways to get it, same machine, 1920 × 1080, Corridor H near Davis, WV
+(camera `-79.55,39.12`, zoom 12.3, pitch 72, bearing -70):
+
+- **MapLibre GL JS 5.24 in headless Chrome** (llvmpipe): about 160–180 ms a frame flat, about 375 ms with terrain,
+  frame read back as pixels or JPEG. The first frame waits about 9 s for tiles. Works, looks right, slow.
+- **Drape in cpu3d** (native flat map + terrarium height mesh, 2 threads): about 235 ms; its lighting pipeline
+  bleached the map until the map was drawn as emissive.
+- **Drape in a 120-line C rasterizer** (`tools/terrain.py`): **about 51–60 ms** with a 343k-triangle mesh, about
+  100 ms with 1.37M triangles, 77 ms a frame for a glide piped into ffmpeg. The flat map is drawn once per box
+  (162 ms for 52 × 36 km at z12, cached tiles), not per frame.
+
+Prior art found while probing: the QGIS MapReel plugin exports a terrain grid, map texture and route to Blender
+(GPU-oriented); rayshader/geoviz in R drape map images over elevation; browser tools (komoot's GPX flyover,
+maplibre-gl-video-export) use WebGL. None is a scripted, CPU-only pipeline on vector map styles.
+
 ## v3.1: fixes from the second round of AI reviews
 
 Measured on a 2-core machine, before and after. Potomac Mills → Wise ran both versions on the same machine;
