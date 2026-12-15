@@ -45,6 +45,42 @@ All numbers come from the same machine: 2 CPU cores, about 7 GB RAM, no GPU, 192
 - **Narration check:** speech recognition missed about 9% of words, mostly road numbers ("I two eighty",
   "U.S. one oh one"). That's the recognizer, not the voice.
 
+## Practice run: Woodbridge, VA → Las Vegas (December 2026)
+
+Potomac Mills → Bellagio, 2,446 mi via I-66/I-81/I-40, 15 key turns, **5:13 video, 66.5 MB**. Same 2-core machine.
+
+| Step | Time |
+| --- | --- |
+| `tools/setup.sh` (first time in a session) | 43 s |
+| Plan (`--plan-only`), cold / warm caches | 29 s / 3 s |
+| Narration (two passes, 35 lines) + contact sheet (35 views, 15 s) | 166 s |
+| Render | **309 s** (about real time) |
+| of which: flight frames (1,809) | 145 s (80 ms a frame) |
+| hold compositing (35 holds, ~5,700 frames) | 13 s prep + 80 s |
+| overlays | 22 s |
+| the rest (start-up, 780 tile downloads, encoding) | about 50 s |
+| `check_audio.py` / `route_line_check.py` | 6 s / 39 s, both pass |
+
+**Bugs found and fixed:**
+- **`--via` loop.** `--via 'Front Royal, VA'` put a 3-mile detour off I-66 (Linden exit, VA-79, VA-55, a church drive) into
+  the route, hidden behind "Turn left to stay on I-66": the corridor points come from a first route that drove into the
+  town. `tools/route_loops.py` now warns whenever a route comes back within 100 m of itself after 0.4–6 mi and suggests
+  pinning the via on the road (`--via 'LAT,LON'`; `38.882,-78.522` on I-81 gave a clean route).
+- **"US-93 Bus.iness":** `pretty_ref` replaced "Bus" inside "Business". Now "Bus.".
+- **"Then follow State route …":** `speak()` capitalised text used mid-sentence. `cap=False` for that call.
+- A loop variable named `sp` shadowed the speech module in the no-narration branch (harmless there, renamed).
+
+**Seen but not changed:** the router's own route (no via) used Virginia back roads, and the turn list dropped a left
+onto US-15 and the Gordonsville roundabout ("next road runs under 9.7 mi") while the script said "follow VA-20 for
+about 45 miles": the review lists them, a --via or `--turns-json` fixes it. The start line can name the same road as the
+first turn ("…then onto VA-234" / "Turn right onto VA-234").
+
+**Speed, measured on flight-like frames (20 tilted 1080p frames near Nashville, cached):**
+- Native MapLibre already uses about 1.6 of the 2 cores (llvmpipe threads): 82 ms a frame.
+- Two workers, one thread each: about 73 ms a frame together. About 12% on flights only, for twice the memory. Not worth it.
+- Smaller flight frames, upscaled: 1600×900 73 ms, **1280×720 51 ms** (+2.3 ms to upscale): about 50 s off this render,
+  at the cost of softer text during camera moves (not judged yet).
+
 ## Terrain probe (December 2026, experimental)
 
 Native MapLibre has no 3D terrain. Three ways to get it, same machine, 1920 × 1080, Corridor H near Davis, WV
