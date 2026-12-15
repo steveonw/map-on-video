@@ -139,6 +139,17 @@ reached, and a traveller who waves at the end. DIR holds four 8x sheets on magen
 `examples/woodbridge_world.json` (Woodbridge, VA, eastward round the world, 19,483 mi) renders a 2:42 video in
 about 10 minutes on 2 cores.
 
+## Terrain shots (experimental)
+
+`tools/terrain.py` renders real 3D terrain under the map without a browser or GPU: native MapLibre draws the flat map
+once, elevation tiles become a mesh, and a small C rasterizer drapes the map over it, at about 50–60 ms a 1080p frame
+(MapLibre GL JS with terrain in headless Chrome: about 375 ms). Stills and straight glides only for now; labels, the
+route line and `routevid3.py` integration are next. Details and measurements: [tools/README_terrain.md](tools/README_terrain.md).
+
+```bash
+python3 tools/terrain.py --camera=-79.55,39.12,12.3,72,-70 --glide 6 --seconds 8 --out glide.mp4
+```
+
 ## Map data rules
 
 - **Never use `tile.openstreetmap.org`.** The OSM Foundation's tile servers forbid any pre-emptive fetching,
@@ -191,6 +202,7 @@ tools/route_line_check.py  picture check of a finished MP4: red line present, gr
 tools/loudness.py     narration levelling to -14 LUFS (two-pass loudnorm) and a loudness meter
 tools/pack.py         asset packs: URL mapping, validation, reading and writing (route-video-pack-v1)
 tools/onepass_to_pack.py  converts a browser one-pass ZIP into a pack
+tools/terrain.py      experimental 3D terrain stills and glides (README_terrain.md); terrain_raster.c, terrain_flat.js
 data/admin1.geojson   US, Canada and Mexico state/province borders (Natural Earth, public domain)
 data/pronounce.json   place name -> respelling for the voice
 tests/                python3 -m unittest discover -s tests
