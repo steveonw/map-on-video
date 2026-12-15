@@ -42,8 +42,9 @@ def route_num(s):
     return out + (" " + " ".join(suffix) if suffix else "")
 
 
-def speak(text, us=True):
-    """Card text -> spoken text. Abroad (us=False) road prefixes are read letter by letter and ', XX' is left alone."""
+def speak(text, us=True, cap=True):
+    """Card text -> spoken text. Abroad (us=False) road prefixes are read letter by letter and ', XX' is left alone.
+    cap=False keeps the first letter as it is, for text spoken mid-sentence ("Then follow state route 643")."""
     t = text.replace("&", "and").replace("·", ",")
     t = re.sub(r"\(([^)]*)\)", r", \1,", t)
     def ref(m):
@@ -69,7 +70,7 @@ def speak(text, us=True):
         t = t.replace(a, b)
     t = re.sub(r"\b(\d+)\b", lambda m: words(int(m.group(1))), t)
     t = re.sub(r"\s+,", ",", re.sub(r",\s*,", ",", re.sub(r"\s+", " ", t))).strip(" ,")
-    return t[0].upper() + t[1:] if t else t
+    return t[0].upper() + t[1:] if t and cap else t
 
 
 def hm_words(sec):

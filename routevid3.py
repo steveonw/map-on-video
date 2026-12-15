@@ -204,6 +204,12 @@ hh = np.sin((la2 - la1) / 2) ** 2 + np.cos(la1) * np.cos(la2) * np.sin(np.radian
 seg = 2 * 6371008.8 * np.arcsin(np.sqrt(hh))
 cum = np.concatenate([[0], np.cumsum(seg)]) * (R["distance"] / max(seg.sum(), 1)) / MI
 TOTAL, TOTAL_S = R["distance"] / MI, R["duration"]
+from tools import route_loops
+for _a, _b in route_loops.find_doublebacks(coords[:, 0], coords[:, 1], cum):   # off and back on at the same spot
+    WARNINGS.append(f"the route doubles back between mile {_a:.1f} and {_b:.1f} (off the road and back on near the same "
+                    f"spot): often a --via town pulling it off the highway; pin the via on the road with --via 'LAT,LON'")
+    print("warning:", WARNINGS[-1])
+json.dump(WARNINGS, open(f"{WORK}/warnings.json", "w"), indent=1)
 steps = []
 for _k, _leg in enumerate(R["legs"]):           # with --via the route has several legs: one step list, no stop at each via
     for _s in _leg["steps"]:
@@ -221,7 +227,7 @@ print(f"route: {TOTAL:,.0f} mi, {TOTAL_S/3600:.1f} h, {len(steps)} steps")
 def pretty_ref(r):
     m = re.match(r"^([A-Z]+)\s+(\d+[A-Z]?)(.*)$", r.strip())
     if not m: return r.strip()
-    pre, num, rest = m.groups(); rest = rest.strip().title().replace("Bus", "Bus.")
+    pre, num, rest = m.groups(); rest = re.sub(r"\bBus(iness)?\b\.?", "Bus.", rest.strip().title())   # "Business" -> "Bus.", not "Bus.iness"
     return f"{pre}-{num}" + (f" {rest}" if rest else "")
 def norm_ref(r): return pretty_ref(re.sub(r"\s+", " ", re.sub(r"\b(EXPR|Express(Lanes)?|Metro ExpressLanes|Toll)\b", "", r, flags=re.I)).strip())
 def ident(i):
@@ -428,7 +434,7 @@ if IN_US and not PACK and len(crossings) > 0 and crossings[0]["state"]:
 
 # ====================================================================== spoken text
 words, route_num, hm_words = sp.words, sp.route_num, sp.hm_words
-def speak(text): return sp.speak(text, us=IN_US)       # US road and state conventions only on US trips
+def speak(text, cap=True): return sp.speak(text, us=IN_US, cap=cap)   # US road and state conventions only on US trips; cap=False mid-sentence
 def main_road(m0, m1):
     tot = {}
     for i, s in enumerate(steps):
@@ -449,7 +455,7 @@ for ti, t in enumerate(turns):
     a = max(prev_end, (t["first_mile"] - 0.35) if ti < len(turns) - 1 else TOTAL - 0.6)
     if a - prev_end >= 1.5:
         road = main_road(prev_end, a); sts = states_in(prev_end, a); d = a - prev_end
-        du = U(d); line = (f"Then follow {speak(road)} for about {words(du if du < 20 else round(du / 5) * 5)} {U.word}" if road
+        du = U(d); line = (f"Then follow {speak(road, cap=False)} for about {words(du if du < 20 else round(du / 5) * 5)} {U.word}" if road
                            else f"Continue for about {words(du)} {U.word}")
         if sts: line += ", into " + " and then ".join(sts[:3])
         SEGS.append(dict(kind="travel", m0=prev_end, m1=a, title=f"{road or 'Drive'}, {U(d):,.0f} {U.short}", text=line + "."))
@@ -612,7 +618,7 @@ if A.narrate:
 else:
     lab, t = [], 0.4
     for i, s in enumerate(SEGS):
-        sp = len(s["text"].split()) / 2.4 + 0.3; lab.append((t, t + sp)); t += sp + max(0.35, s["want"] - sp, need_gap[i])
+        dur = len(s["text"].split()) / 2.4 + 0.3; lab.append((t, t + dur)); t += dur + max(0.35, s["want"] - dur, need_gap[i])   # not "sp": that is the speech module
     AUDIO = None; tail = 4.0
 for s, (a, b) in zip(SEGS, lab): s["say0"], s["say1"] = a, b
 # shots: hold i, then flight i in the pause after line i
